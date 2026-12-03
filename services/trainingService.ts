@@ -41,6 +41,20 @@ export const trainingService = {
     await storage.ref(storagePath).put(file, { contentType: file.type });
     return { name: file.name, storagePath, type: 'VIDEO' as const };
   },
+  deleteTrainingVideo: async (storagePath: string) => {
+    const segments = storagePath.split('/');
+    if (segments[0] !== 'training' || ![3, 4].includes(segments.length) || segments.some(segment => !segment || segment === '.' || segment === '..')) {
+      throw new Error('This is not a valid training video path.');
+    }
+    const tenantId = await currentTenantId();
+    if (segments.length === 4 && segments[1] !== tenantId) {
+      throw new Error('You cannot delete a training video from another business.');
+    }
+    try { await storage.ref(storagePath).delete(); }
+    catch (error: any) {
+      if (error?.code !== 'storage/object-not-found') throw error;
+    }
+  },
   getModules: async (includeArchived = false): Promise<TrainingModule[]> => {
     const tenantId = await currentTenantId();
     const snap = await withTenant(db.collection(MODULES), tenantId).get();
