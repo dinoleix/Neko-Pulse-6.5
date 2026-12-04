@@ -50,6 +50,12 @@ service firebase.storage {
 
     // Shared path for task and order-validation evidence: either responsible
     // module can clean it up, while every signed-in staff member can submit it.
+    match /proofs/{tenantId}/{fileName} {
+      allow read: if activeMember(tenantId);
+      allow create: if activeMember(tenantId) && request.resource.size < 10 * 1024 * 1024 &&
+        (request.resource.contentType.matches('image/.*') || request.resource.contentType.matches('audio/.*'));
+      allow delete: if managerOrOwner(tenantId);
+    }
     match /proofs/{fileName} {
       allow read: if isCrew() || hasManagerAccess('ACCURACY') || hasManagerAccess('TASKS');
       allow create: if isStaff() && request.resource.size < 10 * 1024 * 1024 &&
