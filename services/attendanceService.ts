@@ -1,4 +1,5 @@
 
+import type { LateLeaveSummary } from './lateLeavePolicy';
 import { auth, db, firebase } from '../firebaseConfig';
 import { AttendanceLog, LeaveRequest, AttendanceConfig, CrewMember, ShiftAssignment, AppConfig } from '../types';
 import { getCachedSettingsDoc } from './configCache';
@@ -110,7 +111,8 @@ export const attendanceService = {
     },
 
     // --- CALCULATION ENGINE ---
-    calculateLeaveBalance: (crew: CrewMember, approvedLeaves: LeaveRequest[]) => {
+    calculateLeaveBalance: (crew: CrewMember, approvedLeaves: LeaveRequest[], lateSummary?: LateLeaveSummary) => {
+        if (lateSummary?.configured) return lateSummary.availableBalanceDays;
         // Initial state is 0. 
         // PRO-RATA Accrual logic: 1.5 days for every 31-day period, calculated daily.
         

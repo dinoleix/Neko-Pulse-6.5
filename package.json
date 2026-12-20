@@ -16,7 +16,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
-    "test:training": "node --test tests/trainingPolicy.test.mjs"
+    "test:training": "node --test tests/trainingPolicy.test.mjs",
+    "test:late-leave": "node --test tests/lateLeavePolicy.test.mjs",
+    "test:late-leave:integration": "firebase emulators:exec --only firestore --project demo-neko-pulse-late-leave --config firebase.late-leave.test.json \"node --test tests/lateLeave.integration.test.mjs\""
   },
   "dependencies": {
     "@google/genai": "^1.30.0",

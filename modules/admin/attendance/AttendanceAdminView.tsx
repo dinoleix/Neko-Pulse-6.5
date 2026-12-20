@@ -1,5 +1,8 @@
+import { LateLeaveAdminPanel } from './LateLeaveAdminPanel';
+import { lateLeaveService } from '../../../services/lateLeaveService';
+import type { LateLeaveSummary } from '../../../services/lateLeavePolicy';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { attendanceService } from '../../../services/attendanceService';
 import { AttendanceLog, LeaveRequest, AttendanceConfig, CrewMember, ShiftAssignment } from '../../../types';
 import { Button, Card, Input, Badge, Select, Checkbox, TextArea } from '../../../components/SharedComponents';
@@ -65,7 +68,10 @@ interface ProcessedShift {
 }
 
 export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUser?: CurrentUser }> = ({ launchKiosk, currentUser }) => {
-   const [activeTab, setActiveTab] = useState<'DASHBOARD' | 'REPORT' | 'LEAVE_BALANCE' | 'SETTINGS'>('DASHBOARD');
+   const [activeTab, setActiveTab] = useState<'DASHBOARD' | 'REPORT' | 'LEAVE_BALANCE' | 'SETTINGS' | 'LATE_POLICY'>('DASHBOARD');
+   const [lateSummaries, setLateSummaries] = useState<Record<string, LateLeaveSummary>>({});
+   const [lateError, setLateError] = useState('');
+   const lateGeneration = useRef(0);
    const [logs, setLogs] = useState<AttendanceLog[]>([]);
    const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
    const [crew, setCrew] = useState<CrewMember[]>([]);
@@ -75,6 +81,7 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
    const [shifts, setShifts] = useState<ProcessedShift[]>([]);
    const [totalHours, setTotalHours] = useState(0);
    const [kioskConfig, setKioskConfig] = useState<AttendanceConfig>({ enableQrScan: true, enablePinCode: true, allowLeaveOverrideEdit: false, showLeaveBalanceInApp: true, permittedPinCrewIds: [] });
+   const lateBalanceUnavailable = kioskConfig.lateLeaveConfigured && (Boolean(lateError) || !Object.keys(lateSummaries).length);
    const [isSavingKiosk, setIsSavingKiosk] = useState(false);
    const [loadingError, setLoadingError] = useState<string | null>(null);
    const [timezone, setTimezone] = useState(DEFAULT_TIMEZONE);
@@ -115,6 +122,7 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
 
    const loadData = async () => {
       setLoadingError(null);
+      const generation = ++lateGeneration.current;
       try {
           // The report filters never look earlier than start-of-month,
           // start-of-week, or yesterday (whichever reaches back furthest, e.g.
@@ -142,6 +150,10 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
           setLogs(logsData);
           setLeaves(leavesData);
           setCrew(crewData);
+          setLateError(''); setLateSummaries({});
+          // Separate from attendance capture/loading; authoritative balances use complete histories.
+          void lateLeaveService.summaries(crewData.map(member => member.id!).filter(Boolean))
+            .then(values => { if (lateGeneration.current === generation) setLateSummaries(values); }).catch(error => { if (lateGeneration.current === generation) { setLateSummaries({}); setLateError(error.message); } });
           setAssignments(shiftData);
 
           if (attConfig) {
@@ -308,7 +320,8 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
    const clearOverride = async (employee: CrewMember) => {
        if(!confirm(`Are you sure you want to reset leave accrual for ${employee.crewName}? This will clear the manual balance and resume calculation from their Joining Date.`)) return;
        try {
-           await db.collection('crew').doc(employee.id!).update({
+           if (kioskConfig.lateLeaveConfigured) await lateLeaveService.setOverride(employee.id!, null);
+           else await db.collection('crew').doc(employee.id!).update({
                leaveBalanceOverride: firebase.firestore.FieldValue.delete(),
                leaveBalanceOverrideDate: firebase.firestore.FieldValue.delete()
            });
@@ -379,6 +392,7 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
                   <button onClick={() => setActiveTab('DASHBOARD')} className={`pb-2 text-sm font-bold transition-colors ${activeTab === 'DASHBOARD' ? 'text-emerald-600 border-b-2 border-emerald-500' : 'text-slate-400'}`}>Dashboard</button>
                   <button onClick={() => setActiveTab('REPORT')} className={`pb-2 text-sm font-bold transition-colors ${activeTab === 'REPORT' ? 'text-emerald-600 border-b-2 border-emerald-500' : 'text-slate-400'}`}>Report</button>
                   <button onClick={() => setActiveTab('LEAVE_BALANCE')} className={`pb-2 text-sm font-bold transition-colors ${activeTab === 'LEAVE_BALANCE' ? 'text-emerald-600 border-b-2 border-emerald-500' : 'text-slate-400'}`}>Leave balance</button>
+                  <button onClick={() => setActiveTab('LATE_POLICY')} className={`pb-2 text-sm font-bold transition-colors ${activeTab === 'LATE_POLICY' ? 'text-emerald-600 border-b-2 border-emerald-500' : 'text-slate-400'}`}>Late minutes & permissions</button>
                   <button onClick={() => setActiveTab('SETTINGS')} className={`pb-2 text-sm font-bold transition-colors ${activeTab === 'SETTINGS' ? 'text-emerald-600 border-b-2 border-emerald-500' : 'text-slate-400'}`}>Settings</button>
                </div>
             </div>
@@ -391,6 +405,9 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
                  <span>{loadingError}</span>
              </div>
          )}
+
+         {lateError && kioskConfig.lateLeaveConfigured && <div role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-900 text-sm">Adjusted leave balances are unavailable. Leave balances are hidden until late-leave adjustments can be verified: {lateError}</div>}
+         {activeTab === 'LATE_POLICY' && <LateLeaveAdminPanel crew={crew} onChanged={() => { void loadData(); }}/>}
 
          {activeTab === 'SETTINGS' && (
             <div className="space-y-6 animate-in fade-in">
@@ -683,7 +700,7 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                            {balanceList.map(c => {
-                                 const balance = attendanceService.calculateLeaveBalance(c, leaves);
+                                 const balance = attendanceService.calculateLeaveBalance(c, leaves, lateSummaries[c.id!]);
                                  const history = leaves.filter(l => l.crewId === c.id || l.crewId === c.authUid);
                                  const isExpanded = expandedEmployeeId === c.id;
 
@@ -716,7 +733,7 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
                                              </div>
                                           </td>
                                           <td className="p-5 text-center">
-                                             <span className={`text-lg font-black ${balance > 0 ? 'text-indigo-600' : 'text-slate-300'}`}>{balance}</span>
+                                             <span className={`text-lg font-black ${balance > 0 ? 'text-indigo-600' : 'text-slate-300'}`}>{lateBalanceUnavailable ? 'Unavailable' : balance}</span>
                                              <span className="text-[10px] ml-1 font-bold text-slate-400 uppercase">Days</span>
                                           </td>
                                           <td className="p-5 text-right">
@@ -885,14 +902,14 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
                      <div className="max-h-[300px] overflow-y-auto">
                         {leaves.filter(l => l.status === 'PENDING').map(l => {
                            const employee = crew.find(c => c.id === l.crewId || c.authUid === l.crewId);
-                           const availableBalance = employee ? attendanceService.calculateLeaveBalance(employee, leaves) : 0;
+                           const availableBalance = employee ? attendanceService.calculateLeaveBalance(employee, leaves, lateSummaries[employee.id!]) : 0;
                            
                            return (
                                <div key={l.id} className="bg-slate-50 p-4 rounded-xl mb-3 border border-slate-200 shadow-sm relative group hover:border-emerald-200 transition-colors">
                                   <div className="flex justify-between items-start mb-2">
                                      <div>
                                          <div className="font-bold text-slate-800">{l.crewName}</div>
-                                         <div className="text-xs text-slate-500 font-medium">Balance: <span className="text-indigo-600 font-bold">{availableBalance} days</span></div>
+                                         <div className="text-xs text-slate-500 font-medium">Balance: <span className="text-indigo-600 font-bold">{lateBalanceUnavailable ? 'Unavailable' : `${availableBalance} days`}</span></div>
                                      </div>
                                      <Badge variant="warning">Pending</Badge>
                                   </div>
@@ -976,7 +993,7 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
                                    .filter(l => historyStoreFilter === 'ALL' || l.outletId === historyStoreFilter)
                                    .map(l => {
                                        const emp = crew.find(c => c.id === l.crewId || c.authUid === l.crewId);
-                                       const balance = emp ? attendanceService.calculateLeaveBalance(emp, leaves) : 0;
+                                       const balance = emp ? attendanceService.calculateLeaveBalance(emp, leaves, lateSummaries[emp.id!]) : 0;
                                        
                                        return (
                                            <tr key={l.id} className="hover:bg-slate-50 transition-colors">
@@ -986,7 +1003,7 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
                                                <td className="p-3 text-slate-600 text-xs">
                                                    {format(parseISO(l.startDate), 'MMM d')} - {format(parseISO(l.endDate), 'MMM d, yyyy')}
                                                </td>
-                                               <td className="p-3 font-bold text-indigo-600">{balance} days</td>
+                                               <td className="p-3 font-bold text-indigo-600">{lateBalanceUnavailable ? 'Unavailable' : `${balance} days`}</td>
                                                <td className="p-3 text-center">
                                                    <Badge variant={l.status === 'APPROVED' ? 'success' : l.status === 'REJECTED' ? 'danger' : 'warning'}>{l.status}</Badge>
                                                </td>

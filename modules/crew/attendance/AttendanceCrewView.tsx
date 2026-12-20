@@ -1,3 +1,5 @@
+import { lateLeaveService } from '../../../services/lateLeaveService';
+import type { LateLeaveSummary } from '../../../services/lateLeavePolicy';
 
 import React, { useState, useEffect, useRef } from 'react';
 // @fix: Added firebase to imports to fix "Cannot find name 'firebase'" error on line 174
@@ -12,6 +14,9 @@ import { formatInTimeZone, getShiftedDate, isTodayInTimeZone, DEFAULT_TIMEZONE }
 
 export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ currentUser }) => {
    const [activeTab, setActiveTab] = useState<'LOGS' | 'LEAVES'>('LOGS');
+   const [lateSummary, setLateSummary] = useState<LateLeaveSummary | null>(null);
+   const [lateError, setLateError] = useState('');
+   const lateGeneration = useRef(0);
    const [logs, setLogs] = useState<AttendanceLog[]>([]);
    const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
    const [assignments, setAssignments] = useState<ShiftAssignment[]>([]); 
@@ -41,10 +46,11 @@ export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ cur
           setAttConfig(cfg);
       });
       loadData();
-      return () => stopScanner();
+      return () => { lateGeneration.current++; stopScanner(); };
    }, [currentUser]);
 
    const loadData = async () => {
+       const generation = ++lateGeneration.current;
        const uid = currentUser.uid;
        const dbId = currentUser.dbId;
        
@@ -65,6 +71,8 @@ export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ cur
            setAssignments(shiftsData);
            if (crewData.exists) {
                setMyProfile({...crewData.data(), id: crewData.id} as CrewMember);
+               setLateError(''); setLateSummary(null);
+               void lateLeaveService.summary(crewData.id).then(value => { if (lateGeneration.current === generation) setLateSummary(value); }).catch(error => { if (lateGeneration.current === generation) { setLateSummary(null); setLateError(error.message); } });
            }
        } catch (e) {
            console.error("Crew Load Error", e);
@@ -298,7 +306,7 @@ export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ cur
        }
    };
 
-   const availableBalance = myProfile ? attendanceService.calculateLeaveBalance(myProfile, leaves) : 0;
+   const availableBalance = myProfile ? attendanceService.calculateLeaveBalance(myProfile, leaves, lateSummary || undefined) : 0;
 
    return (
       <div className="space-y-6">
@@ -325,6 +333,16 @@ export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ cur
              <h1 className="text-2xl font-bold">My Attendance</h1>
          </div>
 
+         {attConfig?.lateLeaveConfigured && lateError && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-900 text-sm">Your adjusted leave balance is unavailable. The balance is hidden until late deductions can be verified. Please refresh or contact your manager.</p>}
+         {attConfig?.showLeaveBalanceInApp !== false && lateSummary?.configured && <div className="bg-white p-5 rounded-2xl border border-slate-100 text-sm space-y-2">
+           <div className="flex justify-between items-center"><p className="font-bold">Late-minute adjustments</p><button className="text-indigo-700 underline" onClick={() => void loadData()}>Refresh</button></div>
+           <p>Accumulated late minutes: {lateSummary.lateMinutes} · Approved/waived: {lateSummary.waivedMinutes} · Deductible: {lateSummary.deductionMinutes}</p>
+           <p>Net leave deduction: {lateSummary.totalDeductionDays.toFixed(4)} days. Remaining deduction against future accrual: {lateSummary.outstandingDeductionDays.toFixed(4)} days.</p>
+           <p className="text-slate-500">Manager permissions can restore earlier deductions, including approvals made days later.</p>
+           {lateSummary.warnings.map((warning,index) => <p key={index} className="text-amber-800">{warning}</p>)}
+           <details><summary className="cursor-pointer font-bold">View deduction history</summary><div className="mt-3 space-y-2">{lateSummary.entries.map(entry => <p key={entry.id}>{entry.date}: {entry.lateMinutes} min late, {entry.waivedMinutes} min waived, {entry.deductionDays.toFixed(4)} leave days deducted</p>)}</div></details>
+         </div>}
+
          {/* LARGE SCAN CARD */}
          <div 
             onClick={startScanner}
@@ -350,7 +368,7 @@ export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ cur
                          <Calendar className="w-5 h-5 text-indigo-500"/>
                          <span className="font-bold text-slate-700">Available Leave Balance</span>
                      </div>
-                     <Badge variant="success" className="!text-lg !py-1 !px-4">{availableBalance} Days</Badge>
+                     <Badge variant="success" className="!text-lg !py-1 !px-4">{attConfig?.lateLeaveConfigured && !lateSummary ? 'Balance unavailable' : `${availableBalance} Days`}</Badge>
                  </div>
                  <div className="flex gap-3 bg-indigo-50 p-3 rounded-2xl border border-indigo-100/50 text-indigo-800">
                     <Info className="w-4 h-4 flex-shrink-0 mt-0.5 opacity-60"/>

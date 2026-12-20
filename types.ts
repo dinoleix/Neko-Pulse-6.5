@@ -562,6 +562,7 @@ export interface AttendanceConfig {
   enablePinCode: boolean;
   allowLeaveOverrideEdit?: boolean;
   showLeaveBalanceInApp?: boolean;
+  lateLeaveConfigured?: boolean;
   permittedPinCrewIds?: string[]; // Restricted keypad access
 }
 
