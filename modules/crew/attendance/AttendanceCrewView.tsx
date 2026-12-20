@@ -12,6 +12,13 @@ import { format, differenceInMinutes, startOfDay, differenceInDays } from 'date-
 import jsQR from 'jsqr';
 import { formatInTimeZone, getShiftedDate, isTodayInTimeZone, DEFAULT_TIMEZONE } from '../../../utils/dateFormatter';
 
+const formatLateDuration = (minutes: number) => {
+   const hours = Math.floor(minutes / 60);
+   const remainingMinutes = minutes % 60;
+   if (!hours) return `${minutes} min`;
+   return `${hours} hr${hours === 1 ? '' : 's'}${remainingMinutes ? ` ${remainingMinutes} min` : ''}`;
+};
+
 export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ currentUser }) => {
    const [activeTab, setActiveTab] = useState<'LOGS' | 'LEAVES'>('LOGS');
    const [lateSummary, setLateSummary] = useState<LateLeaveSummary | null>(null);
@@ -370,6 +377,10 @@ export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ cur
                      </div>
                      <Badge variant="success" className="!text-lg !py-1 !px-4">{attConfig?.lateLeaveConfigured && !lateSummary ? 'Balance unavailable' : `${availableBalance} Days`}</Badge>
                  </div>
+                 {lateSummary?.configured && <div className="mb-4 rounded-2xl border border-amber-100 bg-amber-50 p-3 text-sm text-amber-950">
+                    <p className="font-bold">Late-coming time deducted: {lateSummary.deductionMinutes} min ({formatLateDuration(lateSummary.deductionMinutes)})</p>
+                    <p className="mt-1 text-xs">Equivalent to {lateSummary.totalDeductionDays.toFixed(4)} leave days deducted.</p>
+                 </div>}
                  <div className="flex gap-3 bg-indigo-50 p-3 rounded-2xl border border-indigo-100/50 text-indigo-800">
                     <Info className="w-4 h-4 flex-shrink-0 mt-0.5 opacity-60"/>
                     <p className="text-[10px] leading-tight opacity-80">
