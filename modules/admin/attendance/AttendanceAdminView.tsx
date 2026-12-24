@@ -733,7 +733,7 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
                                              </div>
                                           </td>
                                           <td className="p-5 text-center">
-                                             <span className={`text-lg font-black ${balance > 0 ? 'text-indigo-600' : 'text-slate-300'}`}>{lateBalanceUnavailable ? 'Unavailable' : balance}</span>
+                                             <span className={`text-lg font-black ${balance < 0 ? 'text-red-600' : balance > 0 ? 'text-indigo-600' : 'text-slate-500'}`}>{lateBalanceUnavailable ? 'Unavailable' : balance}</span>
                                              <span className="text-[10px] ml-1 font-bold text-slate-400 uppercase">Days</span>
                                           </td>
                                           <td className="p-5 text-right">

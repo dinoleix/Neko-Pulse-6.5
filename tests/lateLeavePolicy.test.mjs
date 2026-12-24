@@ -49,9 +49,18 @@ test('time conversion handles India, overnight dates and rejects nonexistent or 
 test('minute precision is preserved across entries and zero-balance debt carries into future accrual', () => {
   const total=p.netLeaveDays(Array.from({length:48},()=>({deductionDays:10/480})));
   assert.ok(Math.abs(total-1)<1e-12);
-  assert.equal(p.adjustedLeaveDays(0.1,0.25,0).availableBalanceDays,0);
+  assert.equal(p.adjustedLeaveDays(0.1,0.25,0).availableBalanceDays,-0.15);
+  assert.equal(p.adjustedLeaveDays(-2,0.25,0).availableBalanceDays,-2.25);
   assert.ok(Math.abs(p.adjustedLeaveDays(0.1,0.25,0).outstandingDeductionDays-0.15)<1e-10);
   assert.equal(p.adjustedLeaveDays(1,0.25,0).availableBalanceDays,0.75);
+});
+test('approved leave can exceed the balance and later accrual offsets the deficit', () => {
+  const crew={id:'a',authUid:'uid-a',dateOfJoining:'2027-01-01',leaveBalanceOverride:1,leaveBalanceOverrideDate:'2027-02-01'};
+  const leave={crewId:'uid-a',status:'APPROVED',startDate:'2027-02-01',endDate:'2027-02-03'};
+  assert.equal(p.baseLeaveDays(crew,[leave],'2027-02-01'),-2);
+  assert.equal(p.baseLeaveDays(crew,[{...leave,status:'PENDING'}],'2027-02-01'),1);
+  assert.equal(p.baseLeaveDays(crew,[leave],'2027-03-04'),-0.5);
+  assert.equal(p.baseLeaveDays(crew,[leave],'2027-04-04'),1);
 });
 test('absolute reset baselines permit a later waiver to restore leave once', () => {
   assert.equal(p.adjustedLeaveDays(5,0.25,0.25).availableBalanceDays,5);

@@ -144,7 +144,7 @@ test('generation fencing prevents stale approval snapshots from re-deducting res
 });
 test('complete leave history is used rather than the twenty visible recent leave requests',async()=>{
   for(let i=1;i<=25;i++) await db.collection('leaveRequests').doc(`leave-${i}`).set({crewId:'alice',status:'APPROVED',startDate:'2026-12-02',endDate:'2026-12-02'});
-  const result=await summary();assert.ok(result.baseBalanceDays<0);assert.equal(result.availableBalanceDays,0);
+  const result=await summary();assert.ok(result.baseBalanceDays<0);assert.ok(result.availableBalanceDays<0);
 });
 test('policy save is owner-only, idempotent and preserves the disabled default until configured',async()=>{
   const policy={...initial,enabled:false,minutesPerLeaveDay:null,confirmed:false};

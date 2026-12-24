@@ -112,12 +112,11 @@ export function baseLeaveDays(crew: any, leaves: any[], today: string): number {
   if (!validDate(date)) return 0;
   const last = validDate(crew.dateOfLeaving) && crew.dateOfLeaving < today ? crew.dateOfLeaving : today;
   const elapsed = Math.floor((Date.parse(last + 'T00:00:00Z') - Date.parse(date + 'T00:00:00Z')) / 86400000);
-  if (elapsed <= 0) return base;
   const taken = leaves.filter(l => [crew.id, crew.authUid].includes(l.crewId) && l.status === 'APPROVED' && validDate(l.startDate) && validDate(l.endDate) && l.startDate >= date)
     .reduce((sum, l) => sum + Math.max(0, Math.floor((Date.parse(l.endDate + 'T00:00:00Z') - Date.parse(l.startDate + 'T00:00:00Z')) / 86400000) + 1), 0);
-  return base + elapsed * (1.5 / 31) - taken;
+  return base + Math.max(0, elapsed) * (1.5 / 31) - taken;
 }
 export function adjustedLeaveDays(base: number, deduction: number, baseline: number) {
   const appliedDeductionDays = deduction - baseline;
-  return { appliedDeductionDays, availableBalanceDays: Math.max(0, Number((base - appliedDeductionDays).toFixed(2))), outstandingDeductionDays: Math.max(0, appliedDeductionDays - Math.max(0, base)) };
+  return { appliedDeductionDays, availableBalanceDays: Number((base - appliedDeductionDays).toFixed(2)), outstandingDeductionDays: Math.max(0, appliedDeductionDays - Math.max(0, base)) };
 }

@@ -26,6 +26,7 @@ export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ cur
    const lateGeneration = useRef(0);
    const [logs, setLogs] = useState<AttendanceLog[]>([]);
    const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
+   const [balanceLeaves, setBalanceLeaves] = useState<LeaveRequest[]>([]);
    const [assignments, setAssignments] = useState<ShiftAssignment[]>([]); 
    const [myProfile, setMyProfile] = useState<CrewMember | null>(null);
    const [attConfig, setAttConfig] = useState<AttendanceConfig | null>(null);
@@ -66,15 +67,17 @@ export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ cur
        const targetId = uid; 
 
        try {
-           const [logsData, leavesData, shiftsData, crewData] = await Promise.all([
+           const [logsData, leavesData, balanceLeavesData, shiftsData, crewData] = await Promise.all([
                attendanceService.getCrewLogs(uid, 20, dbId),
                attendanceService.getCrewLeaves(uid, 20, dbId),
+               attendanceService.getCrewBalanceLeaves(uid, dbId),
                attendanceService.getCrewShifts(dbId, uid),
                db.collection('crew').doc(dbId || uid).get()
            ]);
 
            setLogs(logsData);
            setLeaves(leavesData);
+           setBalanceLeaves(balanceLeavesData);
            setAssignments(shiftsData);
            if (crewData.exists) {
                setMyProfile({...crewData.data(), id: crewData.id} as CrewMember);
@@ -313,7 +316,7 @@ export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ cur
        }
    };
 
-   const availableBalance = myProfile ? attendanceService.calculateLeaveBalance(myProfile, leaves, lateSummary || undefined) : 0;
+   const availableBalance = myProfile ? attendanceService.calculateLeaveBalance(myProfile, balanceLeaves, lateSummary || undefined) : 0;
 
    return (
       <div className="space-y-6">
@@ -375,7 +378,7 @@ export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ cur
                          <Calendar className="w-5 h-5 text-indigo-500"/>
                          <span className="font-bold text-slate-700">Available Leave Balance</span>
                      </div>
-                     <Badge variant="success" className="!text-lg !py-1 !px-4">{attConfig?.lateLeaveConfigured && !lateSummary ? 'Balance unavailable' : `${availableBalance} Days`}</Badge>
+                     <Badge variant={availableBalance < 0 ? "danger" : "success"} className="!text-lg !py-1 !px-4">{attConfig?.lateLeaveConfigured && !lateSummary ? 'Balance unavailable' : `${availableBalance} Days`}</Badge>
                  </div>
                  {lateSummary?.configured && <div className="mb-4 rounded-2xl border border-amber-100 bg-amber-50 p-3 text-sm text-amber-950">
                     <p className="font-bold">Late-coming time deducted: {lateSummary.deductionMinutes} min ({formatLateDuration(lateSummary.deductionMinutes)})</p>
@@ -384,7 +387,7 @@ export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ cur
                  <div className="flex gap-3 bg-indigo-50 p-3 rounded-2xl border border-indigo-100/50 text-indigo-800">
                     <Info className="w-4 h-4 flex-shrink-0 mt-0.5 opacity-60"/>
                     <p className="text-[10px] leading-tight opacity-80">
-                        You earn 1.5 days for every 31 days worked since your joining or last reset date. This balance includes all approved leaves taken recently.
+                        You earn 1.5 days for every 31 days worked since your joining or last reset date. Approved leave is deducted from your balance. Future accrual offsets any negative balance.
                     </p>
                  </div>
              </div>

@@ -4,8 +4,7 @@ import { auth, db, firebase } from '../firebaseConfig';
 import { AttendanceLog, LeaveRequest, AttendanceConfig, CrewMember, ShiftAssignment, AppConfig } from '../types';
 import { getCachedSettingsDoc } from './configCache';
 import { storeService } from './storeService';
-// @fix: Removed parseISO from date-fns as it's not exported in the available version
-import { differenceInDays } from 'date-fns';
+import { baseLeaveDays } from './lateLeavePolicy';
 import { isTenantModeEnabled, tenantService } from './tenantService';
 import { currentTenantWriteId } from './tenantScope';
 
@@ -24,13 +23,6 @@ const withTenant = (query: firebase.firestore.Query, tenantId?: string) =>
 const tenantPayload = async <T extends object>(payload: T) => {
     const tenantId = await currentTenantWriteId();
     return tenantId ? { ...payload, tenantId } : payload;
-};
-
-// @fix: Implemented local parseISO helper to handle YYYY-MM-DD strings in local timezone
-const parseISO = (str: string) => {
-  if(!str) return new Date();
-  const [y, m, d] = str.split('-').map(Number);
-  return new Date(y, m - 1, d);
 };
 
 export const attendanceService = {
@@ -112,56 +104,11 @@ export const attendanceService = {
 
     // --- CALCULATION ENGINE ---
     calculateLeaveBalance: (crew: CrewMember, approvedLeaves: LeaveRequest[], lateSummary?: LateLeaveSummary) => {
-        if (lateSummary?.configured) return lateSummary.availableBalanceDays;
-        // Initial state is 0. 
-        // PRO-RATA Accrual logic: 1.5 days for every 31-day period, calculated daily.
-        
-        let baseBalance = 0;
-        let baseDateStr = crew.dateOfJoining;
-
-        // If override is present, it replaces everything calculated so far
-        if (crew.leaveBalanceOverride !== undefined && crew.leaveBalanceOverride !== null) {
-            baseBalance = crew.leaveBalanceOverride;
-            // Use the date the override was set, or default to joining if not tracked yet
-            baseDateStr = crew.leaveBalanceOverrideDate || crew.dateOfJoining;
-        }
-
-        if (!baseDateStr) return 0;
-
-        const baseDate = parseISO(baseDateStr);
-        const today = new Date();
-
-        // Inactive employees stop accruing on their relieving date — their balance
-        // freezes at whatever it was the day they left and never grows again.
-        let accrualEnd = today;
-        if (crew.dateOfLeaving) {
-            const leftDate = parseISO(crew.dateOfLeaving);
-            if (leftDate < today) accrualEnd = leftDate;
-        }
-
-        // Calculate Days Passed since Reset Point
-        const daysElapsed = differenceInDays(accrualEnd, baseDate);
-        if (daysElapsed <= 0) return baseBalance;
-
-        // Calculate Accrual: Pro-rata daily growth
-        // Formula: Base + (Days * (1.5 / 31))
-        const dailyRate = 1.5 / 31;
-        const totalAccrued = baseBalance + (daysElapsed * dailyRate);
-
-        // Calculate Taken: Subtract approved leaves that happen AFTER the base date
-        const takenDays = approvedLeaves
-            .filter(l => l.crewId === crew.id || l.crewId === crew.authUid)
-            .filter(l => l.status === 'APPROVED')
-            .filter(l => parseISO(l.startDate) >= baseDate)
-            .reduce((acc, l) => {
-                const duration = differenceInDays(parseISO(l.endDate), parseISO(l.startDate)) + 1;
-                return acc + duration;
-            }, 0);
-
-        const finalBalance = totalAccrued - takenDays;
-        
-        // Return rounded to 2 decimal places to prevent float precision issues in UI
-        return Math.max(0, Number(finalBalance.toFixed(2)));
+        // The summary uses the complete leave history, even when the late policy is off.
+        if (lateSummary) return lateSummary.availableBalanceDays;
+        const now = new Date();
+        const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        return Number(baseLeaveDays(crew, approvedLeaves, localDate).toFixed(2));
     },
 
     // --- CREW: SPECIFIC FETCHING ---
@@ -217,6 +164,16 @@ export const attendanceService = {
 
         leaves.sort((a, b) => (b.appliedAt?.seconds || 0) - (a.appliedAt?.seconds || 0));
         return leaves.slice(0, limit);
+    },
+
+    // The visible request list is limited to 20; balances must use the full history.
+    getCrewBalanceLeaves: async (crewId: string, altId?: string): Promise<LeaveRequest[]> => {
+        const tenantId = await currentTenantId();
+        const fetch = (id: string) => withTenant(db.collection('leaveRequests').where('crewId', '==', id), tenantId).get();
+        const snaps = await Promise.all(altId && altId !== crewId ? [fetch(crewId), fetch(altId)] : [fetch(crewId)]);
+        const leaves = new Map<string, LeaveRequest>();
+        snaps.forEach(snap => snap.docs.forEach(doc => leaves.set(doc.id, { ...doc.data(), id: doc.id } as LeaveRequest)));
+        return [...leaves.values()];
     },
 
     getCrewShifts: async (dbId?: string, uid?: string): Promise<ShiftAssignment[]> => {
