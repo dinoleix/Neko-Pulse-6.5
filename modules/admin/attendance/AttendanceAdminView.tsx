@@ -1,3 +1,4 @@
+import { AttendanceTablets } from '../../../components/AttendanceTablets';
 import { LateLeaveAdminPanel } from './LateLeaveAdminPanel';
 import { lateLeaveService } from '../../../services/lateLeaveService';
 import type { LateLeaveSummary } from '../../../services/lateLeavePolicy';
@@ -68,7 +69,8 @@ interface ProcessedShift {
 }
 
 export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUser?: CurrentUser }> = ({ launchKiosk, currentUser }) => {
-   const [activeTab, setActiveTab] = useState<'DASHBOARD' | 'REPORT' | 'LEAVE_BALANCE' | 'SETTINGS' | 'LATE_POLICY'>('DASHBOARD');
+   const [activeTab, setActiveTab] = useState<'DASHBOARD' | 'REPORT' | 'LEAVE_BALANCE' | 'SETTINGS' | 'LATE_POLICY' | 'TABLETS'>('DASHBOARD');
+   const canPairTablets = ['owner', 'administrator', 'admin', 'super admin', 'system admin'].includes((currentUser?.accessRole || '').trim().toLowerCase());
    const [lateSummaries, setLateSummaries] = useState<Record<string, LateLeaveSummary>>({});
    const [lateError, setLateError] = useState('');
    const lateGeneration = useRef(0);
@@ -393,6 +395,7 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
                   <button onClick={() => setActiveTab('REPORT')} className={`pb-2 text-sm font-bold transition-colors ${activeTab === 'REPORT' ? 'text-emerald-600 border-b-2 border-emerald-500' : 'text-slate-400'}`}>Report</button>
                   <button onClick={() => setActiveTab('LEAVE_BALANCE')} className={`pb-2 text-sm font-bold transition-colors ${activeTab === 'LEAVE_BALANCE' ? 'text-emerald-600 border-b-2 border-emerald-500' : 'text-slate-400'}`}>Leave balance</button>
                   <button onClick={() => setActiveTab('LATE_POLICY')} className={`pb-2 text-sm font-bold transition-colors ${activeTab === 'LATE_POLICY' ? 'text-emerald-600 border-b-2 border-emerald-500' : 'text-slate-400'}`}>Late minutes & permissions</button>
+                  {canPairTablets && <button onClick={() => setActiveTab('TABLETS')} className={`pb-2 text-sm font-bold ${activeTab === 'TABLETS' ? 'text-emerald-600 border-b-2 border-emerald-500' : 'text-slate-400'}`}>Attendance tablets</button>}
                   <button onClick={() => setActiveTab('SETTINGS')} className={`pb-2 text-sm font-bold transition-colors ${activeTab === 'SETTINGS' ? 'text-emerald-600 border-b-2 border-emerald-500' : 'text-slate-400'}`}>Settings</button>
                </div>
             </div>
@@ -407,6 +410,7 @@ export const AttendanceAdminView: React.FC<{ launchKiosk: () => void; currentUse
          )}
 
          {lateError && kioskConfig.lateLeaveConfigured && <div role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-900 text-sm">Adjusted leave balances are unavailable. Leave balances are hidden until late-leave adjustments can be verified: {lateError}</div>}
+         {activeTab === 'TABLETS' && canPairTablets && <AttendanceTablets />}
          {activeTab === 'LATE_POLICY' && <LateLeaveAdminPanel crew={crew} onChanged={() => { void loadData(); }}/>}
 
          {activeTab === 'SETTINGS' && (

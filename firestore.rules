@@ -151,15 +151,15 @@ service cloud.firestore {
       allow read, write: if hasManagerAccess('REPORTS');
     }
 
+    // Device credentials, pairing requests and audit records are server-only.
+    match /attendanceKioskDevices/{doc} { allow read, write: if false; }
+    match /attendanceKioskPairings/{doc} { allow read, write: if false; }
+    match /attendanceKioskAudit/{doc} { allow read, write: if false; }
+    match /attendanceKioskLimits/{doc} { allow read, write: if false; }
     match /attendanceLogs/{logId} {
       allow read: if (isCrew() || hasManagerAccess('ATTENDANCE') || canReadReportsData() || hasManagerAccess('SETTINGS')) || canManageDevelopmentAtOutlet(resource.data.outletId, resource.data);
-      allow create: if hasManagerAccess('ATTENDANCE') ||
-        (isCrew() && isOwner('crewId') && request.resource.data.timestamp == request.time);
-      allow update: if hasManagerAccess('ATTENDANCE') || (
-        isCrew() && resource.data.crewId == request.auth.uid && resource.data.type == 'CHECK_OUT' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['timestamp', 'method']) &&
-        request.resource.data.timestamp == request.time
-      );
+      // Attendance capture is server-only; clients cannot bypass tablet approval.
+      allow create, update: if false;
       allow delete: if hasManagerAccess('ATTENDANCE') || hasManagerAccess('SETTINGS');
     }
     match /leaveRequests/{requestId} {

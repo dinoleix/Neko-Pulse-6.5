@@ -4,7 +4,7 @@ import { auth, db } from './firebaseConfig';
 import { LoginView } from './components/LoginView';
 import { AdminLayout } from './components/AdminLayout';
 import { CrewLayout } from './components/CrewLayout';
-import { KioskView } from './components/KioskView';
+import { PairedKioskView } from './components/PairedKioskView';
 import { DynamicBranding } from './components/DynamicBranding';
 import { TrialSignupView } from './components/TrialSignupView';
 import { WorkspaceWelcome } from './components/WorkspaceWelcome';
@@ -274,7 +274,7 @@ function App() {
       return (
         <>
           <DynamicBranding />
-          <KioskView defaultOutletId={kioskOutletId} tenantId={kioskTenantId} />
+          <PairedKioskView tenantId={kioskTenantId} />
         </>
       );
   }

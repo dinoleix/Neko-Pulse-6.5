@@ -1,3 +1,4 @@
+import { kioskRequest } from '../../../services/kioskClient';
 import { lateLeaveService } from '../../../services/lateLeaveService';
 import type { LateLeaveSummary } from '../../../services/lateLeavePolicy';
 
@@ -155,123 +156,19 @@ export const AttendanceCrewView: React.FC<{ currentUser: CurrentUser }> = ({ cur
 
    const handleScanResult = async (data: string) => {
        if (isProcessingRef.current) return;
-       
+       isProcessingRef.current = true;
        try {
-           console.log("QR Data detected:", data);
            const payload = JSON.parse(data);
-           if (payload.type === 'NEKO_KIOSK_AUTH' && payload.timestamp) {
-               if (currentUser.tenantId && payload.tenantId !== currentUser.tenantId) {
-                   setScanStatus('This kiosk belongs to another business.');
-                   return;
-               }
-               if (Math.abs(Date.now() - payload.timestamp) > 60000) {
-                   setScanStatus("Expired QR. Refresh Kiosk.");
-                   return;
-               }
-               
-               isProcessingRef.current = true;
-               setScanStatus("QR Recognized! Processing...");
-               
-               await logAttendance(payload.outletId);
-               stopScanner();
-           } else {
-               setScanStatus("Invalid Neko QR");
-           }
-       } catch (e) {
-           console.error("QR Parse Error:", e);
-           setScanStatus("Scan Error: Invalid QR format");
-           isProcessingRef.current = false;
-       }
-   };
-
-   const logAttendance = async (outletId: string) => {
-       const uid = currentUser.uid;
-       const dbId = currentUser.dbId;
-       
-       console.log("Logging attendance (16h mode) for UID:", uid, "DBID:", dbId);
-       
-       try {
-           setScanStatus("Processing...");
-           
-           // Fetch last 5 logs to determine state
-           const recentLogs = await attendanceService.getCrewLogs(uid, 5, dbId);
-           
-           // 5-minute cooldown guardrail
-           if (recentLogs.length > 0) {
-               const lastLog = recentLogs[0];
-               const lastLogTime = lastLog.timestamp?.toDate ? lastLog.timestamp.toDate() : new Date(lastLog.timestamp);
-               if (differenceInMinutes(new Date(), lastLogTime) < 5) {
-                   setScanStatus("Cooldown active (5m)");
-                   alert("Already scanned recently! Please wait 5 minutes between actions.");
-                   return;
-               }
-           }
-
-           let type: 'CHECK_IN' | 'CHECK_OUT' = 'CHECK_IN';
-           let docToUpdateId: string | null = null;
-
-           if (recentLogs.length > 0) {
-               const lastLog = recentLogs[0];
-               const lastLogTime = lastLog.timestamp?.toDate ? lastLog.timestamp.toDate() : new Date(lastLog.timestamp);
-               const minsSinceLast = differenceInMinutes(new Date(), lastLogTime);
-
-               if (lastLog.type === 'CHECK_IN') {
-                   // If last was IN and < 14 hours ago, this is an OUT
-                   if (minsSinceLast < 840) {
-                       type = 'CHECK_OUT';
-                   } else {
-                       // Forgot to check out for > 14 hours, start new IN
-                       type = 'CHECK_IN';
-                   }
-               } else if (lastLog.type === 'CHECK_OUT') {
-                   // If last was OUT, check the IN that preceded it
-                   const precedingIn = recentLogs.find(l => l.type === 'CHECK_IN');
-                   if (precedingIn) {
-                       const inTime = precedingIn.timestamp?.toDate ? precedingIn.timestamp.toDate() : new Date(precedingIn.timestamp);
-                       // If the original check-in was < 14 hours ago, update the existing OUT (Last-Out logic)
-                       if (differenceInMinutes(new Date(), inTime) < 840) {
-                           type = 'CHECK_OUT';
-                           docToUpdateId = lastLog.id!;
-                       }
-                   }
-               }
-           }
-
-           setScanStatus("Saving to database...");
-
-           if (docToUpdateId) {
-               try {
-                   await db.collection('attendanceLogs').doc(docToUpdateId).update({
-                       timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-                       method: 'QR_SCAN'
-                   });
-               } catch (updateErr: any) {
-                   console.warn("Update failed, creating new log instead.");
-                   await attendanceService.logAttendance({
-                       crewId: uid,
-                       crewName: currentUser.name,
-                       outletId: outletId,
-                       type: type,
-                       method: 'QR_SCAN', 
-                   });
-               }
-           } else {
-               await attendanceService.logAttendance({
-                   crewId: uid,
-                   crewName: currentUser.name,
-                   outletId: outletId,
-                   type: type,
-                   method: 'QR_SCAN', 
-               });
-           }
-           
-           setScanStatus("Success!");
-           alert(type === 'CHECK_IN' ? "Welcome! Checked In." : "Goodbye! Checked Out.");
-           loadData();
+           if (payload.type !== 'NEKO_PAIRED_KIOSK') throw new Error('Use an owner-approved tablet. Older kiosk QR codes are no longer accepted.');
+           if (currentUser.tenantId && payload.tenantId !== currentUser.tenantId) throw new Error('This kiosk belongs to another business.');
+           setScanStatus('Verifying tablet and attendance…');
+           const result = await kioskRequest({ action: 'scan', deviceId: payload.deviceId, token: payload.token }, true);
+           stopScanner();
+           alert(result.type === 'CHECK_IN' ? 'Welcome! Checked In.' : 'Goodbye! Checked Out.');
+           void loadData();
        } catch (e: any) {
-           console.error("Attendance Log Error:", e);
-           setScanStatus("Error saving log");
-           alert("Failed to log attendance: " + (e.message || "Unknown error"));
+           setScanStatus(e.message || 'Invalid QR. Scan the tablet again.');
+           isProcessingRef.current = false;
        }
    };
 

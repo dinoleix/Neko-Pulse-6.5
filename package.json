@@ -18,7 +18,8 @@
     "lint": "tsc --noEmit",
     "test:training": "node --test tests/trainingPolicy.test.mjs",
     "test:late-leave": "node --test tests/lateLeavePolicy.test.mjs",
-    "test:late-leave:integration": "firebase emulators:exec --only firestore --project demo-neko-pulse-late-leave --config firebase.late-leave.test.json \"node --test tests/lateLeave.integration.test.mjs\""
+    "test:late-leave:integration": "firebase emulators:exec --only firestore --project demo-neko-pulse-late-leave --config firebase.late-leave.test.json \"node --test tests/lateLeave.integration.test.mjs\"",
+    "test:tablets": "node --test tests/tabletPairing.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^1.30.0",
@@ -27,12 +28,14 @@
     "firebase-admin": "^14.4.0",
     "jsqr": "1.4.0",
     "lucide-react": "^0.554.0",
+    "qrcode": "^1.5.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "recharts": "^3.4.1"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
+    "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-react": "^5.0.0",
     "firebase-tools": "^15.19.0",
     "typescript": "~5.8.2",

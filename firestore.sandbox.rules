@@ -171,18 +171,18 @@ service cloud.firestore {
         && hasOutlet(resource.data.tenantId, resource.data.outletId);
     }
 
+    // Device credentials, pairing requests and audit records are server-only.
+    match /attendanceKioskDevices/{doc} { allow read, write: if false; }
+    match /attendanceKioskPairings/{doc} { allow read, write: if false; }
+    match /attendanceKioskAudit/{doc} { allow read, write: if false; }
+    match /attendanceKioskLimits/{doc} { allow read, write: if false; }
     match /attendanceLogs/{logId} {
       allow read: if (activeMember(resource.data.tenantId)
         && (resource.data.crewId == request.auth.uid
           || (managerOrOwner(resource.data.tenantId)
             && hasOutlet(resource.data.tenantId, resource.data.outletId)))) || bootstrapOwner();
-      allow create: if activeMember(request.resource.data.tenantId)
-        && request.resource.data.crewId == request.auth.uid
-        && tenantRecord(request.resource.data.tenantId)
-        && hasOutlet(request.resource.data.tenantId, request.resource.data.outletId);
-      allow update: if activeMember(resource.data.tenantId)
-        && resource.data.crewId == request.auth.uid
-        && tenantRecord(resource.data.tenantId);
+      // Attendance capture is server-only; clients cannot bypass tablet approval.
+      allow create, update: if false;
       allow delete: if managerOrOwner(resource.data.tenantId)
         && hasOutlet(resource.data.tenantId, resource.data.outletId);
     }
